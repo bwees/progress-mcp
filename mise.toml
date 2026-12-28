@@ -1,0 +1,18 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.14.0"
+
+[env]
+CGO_ENABLED = "0"
+
+[tasks.dev]
+description = "Run the server with local state"
+run = "go run . -state-dir .state"
+
+[tasks.test]
+description = "Run all tests"
+run = "go test ./..."
+
+[tasks.lint]
+description = "Check the format and the code"
+run = ["test -z \"$(gofmt -l .)\"", "go vet ./...", "golangci-lint run"]

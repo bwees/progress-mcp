@@ -1,0 +1,93 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; --fill: light-dark(#2563eb, #60a5fa); --bad: light-dark(#dc2626, #f87171); --good: light-dark(#16a34a, #4ade80); }
+  body { margin: 0; padding: 12px; font: 13px/1.4 var(--font-sans, system-ui, sans-serif); color: var(--color-text-primary, CanvasText); }
+  .row { display: flex; justify-content: space-between; gap: 12px; }
+  .meta { font-variant-numeric: tabular-nums; }
+  .muted { opacity: .65; }
+  #title { font-weight: 600; }
+  #track { height: 6px; margin: 8px 0; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, currentColor 14%, transparent); }
+  #bar { height: 100%; width: 0; border-radius: 3px; background: var(--fill); transition: width .5s linear; }
+  #bar.unknown { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
+  #bar.complete { background: var(--good); }
+  #bar.failed { background: var(--bad); }
+  #bar.stopped { background: currentColor; opacity: .4; }
+  #line { min-height: 1.4em; font: 12px/1.4 ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes slide { to { transform: translateX(233%); } }
+  @media (prefers-reduced-motion: reduce) { #bar { transition: none; } #bar.unknown { animation: none; } }
+</style>
+<div class="row"><span id="title"></span><span id="percent" class="meta"></span></div>
+<div id="track" role="progressbar" aria-labelledby="title"><div id="bar"></div></div>
+<div class="row meta muted"><span id="count"></span><span id="time"></span></div>
+<div id="line" class="muted"></div>
+<script type="module">
+  import { App } from "https://cdn.jsdelivr.net/npm/@modelcontextprotocol/ext-apps@2.1.0/dist/src/app-with-deps.js";
+
+  const QUIET_MS = 15_000;
+  const RECONNECT_MS = 5_000;
+  const MB = 1_000_000;
+  const el = (id) => document.getElementById(id);
+  let job;
+  let online = true;
+
+  const amount = (n) => job.unit === "bytes" ? `${(n / MB).toFixed(1)} MB` : n.toLocaleString();
+  const duration = (ms) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const m = Math.floor(s / 60);
+    if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`;
+    return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
+  };
+
+  const ENDINGS = { complete: "Done in", failed: "Failed after", stopped: "Stopped after" };
+
+  const timeText = () => {
+    const [started, updated, finish] = [job.startedAt, job.updatedAt, job.finishAt].map(Date.parse);
+    if (ENDINGS[job.state]) return `${ENDINGS[job.state]} ${duration(updated - started)}`;
+    if (!online) return "Offline";
+    const quiet = Date.now() - updated;
+    if (quiet > QUIET_MS) return `No output for ${duration(quiet)}`;
+    return finish ? `${duration(finish - Date.now())} left` : duration(Date.now() - started);
+  };
+
+  const render = () => {
+    if (!job) return;
+    const known = job.total > 0;
+    const running = job.state === "running";
+    const fraction = job.state === "complete" ? 1 : known ? Math.min(1, job.done / job.total) : 0;
+    const percent = Math.floor(fraction * 100);
+    el("title").textContent = job.title;
+    el("percent").textContent = known ? `${percent}%` : "";
+    el("bar").className = running && !known ? "unknown" : job.state;
+    el("bar").style.width = known ? `${fraction * 100}%` : running ? "" : "100%";
+    if (known) el("track").setAttribute("aria-valuenow", percent);
+    el("count").textContent = [amount(job.done), known && `/ ${amount(job.total)}`, job.unit !== "bytes" && job.unit].filter(Boolean).join(" ");
+    el("time").textContent = timeText();
+    el("line").textContent = job.lastLine;
+  };
+
+  const connect = (url) => {
+    const stream = new EventSource(url);
+    stream.onmessage = ({ data }) => {
+      online = true;
+      job = JSON.parse(data);
+      render();
+      if (job.state !== "running") stream.close();
+    };
+    stream.onerror = () => {
+      online = false;
+      stream.close();
+      setTimeout(connect, RECONNECT_MS, url);
+    };
+  };
+
+  const app = new App({ name: "progress-mcp", version: "0.1.0" });
+  app.ontoolresult = ({ structuredContent }) => {
+    if (!structuredContent?.job) return;
+    job = structuredContent.job;
+    render();
+    connect(structuredContent.streamUrl);
+  };
+  setInterval(render, 1000);
+  await app.connect();
+</script>
