@@ -47,6 +47,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    environment.systemPackages = [ cfg.package ];
     systemd.services.progress-mcp = {
       description = "Live progress cards for AI agents";
       wantedBy = [ "multi-user.target" ];

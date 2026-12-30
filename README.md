@@ -44,6 +44,46 @@ Then add `http://127.0.0.1:8790/mcp` to the MCP servers of the agent.
 
 A card stream needs no login. The random job id in its address is the only protection, and the stream includes the last line of the log.
 
+## Agent hook
+
+`progress-mcp hook` reminds Claude Code and Codex to show a progress bar. The NixOS module puts the command on the PATH. The commands below do nothing on a machine that does not have it.
+
+In T3 Code, Claude calls `t3_background_wait` when it starts to wait. Add this to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__t3-code__t3_background_wait",
+        "hooks": [{ "type": "command", "command": "if command -v progress-mcp >/dev/null; then progress-mcp hook; fi" }]
+      }
+    ]
+  }
+}
+```
+
+Codex has no event for a wait. Its hook starts with each command, and gives the reminder if the command runs for more than 30 seconds. Write this to `/etc/codex/hooks.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "async": true, "command": "if command -v progress-mcp >/dev/null; then progress-mcp hook; fi" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "if command -v progress-mcp >/dev/null; then progress-mcp hook; fi" }]
+      }
+    ]
+  }
+}
+```
+
 ## Development
 
 ```sh
