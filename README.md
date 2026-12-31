@@ -46,7 +46,7 @@ A card stream needs no login. The random job id in its address is the only prote
 
 ## Agent hook
 
-`progress-mcp hook` reminds Claude Code and Codex to show a progress bar. The NixOS module puts the command on the PATH. The commands below do nothing on a machine that does not have it.
+`progress-mcp hook` reminds Claude Code, Codex and Antigravity to show a progress bar. The NixOS module puts the command on the PATH. The commands below do nothing on a machine that does not have it.
 
 In T3 Code, Claude calls `t3_background_wait` when it starts to wait. Add this to `~/.claude/settings.json`:
 
@@ -77,6 +77,21 @@ Codex has no event for a wait. Its hook starts with each command, and gives the 
     "PostToolUse": [
       {
         "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "if command -v progress-mcp >/dev/null; then progress-mcp hook; fi" }]
+      }
+    ]
+  }
+}
+```
+
+Antigravity also calls `t3_background_wait`, but it has one tool name for all MCP calls. The hook ignores the other tools. Write this to `~/.gemini/config/hooks.json`:
+
+```json
+{
+  "progress": {
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool",
         "hooks": [{ "type": "command", "command": "if command -v progress-mcp >/dev/null; then progress-mcp hook; fi" }]
       }
     ]

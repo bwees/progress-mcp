@@ -18,6 +18,7 @@ const (
 
 	preToolUse = "PreToolUse"
 	shellTool  = "Bash"
+	waitTool   = "t3_background_wait"
 
 	reminder = `If %s takes more than one minute in total and has no progress bar, call progress_start now, before you wait more or end your turn.
 If no log file shows a count, count the finished parts (steps, packages, files). Send the count to hookUrl from a background loop, or after each poll.
@@ -32,6 +33,18 @@ type event struct {
 		Command string `json:"command"`
 		Waiting *bool  `json:"waiting"`
 	} `json:"tool_input"`
+	AntigravityCall *antigravityCall `json:"toolCall"`
+	Result          string           `json:"result"`
+	Error           string           `json:"error"`
+}
+
+type antigravityCall struct {
+	Args struct {
+		ToolName  string
+		Arguments struct {
+			Waiting *bool `json:"waiting"`
+		}
+	} `json:"args"`
 }
 
 type Hook struct {
@@ -39,17 +52,26 @@ type Hook struct {
 	QuickLimit time.Duration
 }
 
-// Run reads one event of Claude Code or Codex and reminds the agent to show a progress bar.
+// Run reads one event of Claude Code, Codex or Antigravity and reminds the agent to show a progress bar.
 //
 // Claude Code calls a tool when it starts to wait, so its hook replies to that call.
 // Codex polls a command without an event. Its hook runs in the background from the start
 // of the command, and replies only if the command does not end in the quick limit.
+// Antigravity has one tool name for all MCP calls, and its hook can only replace the result.
 func (h Hook) Run(input io.Reader, output io.Writer) error {
 	var e event
 	if err := json.NewDecoder(input).Decode(&e); err != nil {
 		return fmt.Errorf("decode the hook event: %w", err)
 	}
 	switch {
+	case e.AntigravityCall != nil:
+		args := e.AntigravityCall.Args
+		if args.ToolName != waitTool || e.Error != "" || stopsWait(args.Arguments.Waiting) {
+			return nil
+		}
+		return json.NewEncoder(output).Encode(map[string]string{
+			"overwriteResult": e.Result + "\n\n" + fmt.Sprintf(reminder, "this job"),
+		})
 	case e.Tool == shellTool && e.Name == preToolUse:
 		time.Sleep(h.QuickLimit)
 		err := os.Remove(h.endMark(e))
@@ -60,10 +82,14 @@ func (h Hook) Run(input io.Reader, output io.Writer) error {
 		return remind(output, e, fmt.Sprintf("the command `%s`", firstLine))
 	case e.Tool == shellTool:
 		return os.WriteFile(h.endMark(e), nil, 0o600)
-	case e.ToolInput.Waiting != nil && !*e.ToolInput.Waiting:
+	case stopsWait(e.ToolInput.Waiting):
 		return nil
 	}
 	return remind(output, e, "this job")
+}
+
+func stopsWait(waiting *bool) bool {
+	return waiting != nil && !*waiting
 }
 
 func (h Hook) endMark(e event) string {
